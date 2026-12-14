@@ -60,11 +60,10 @@ jobs:
           HF_ENDPOINT: https://hf-mirror.com
           SD_MODEL: /home/runner/models/wai_v14.safetensors
           SD_OUT: /home/runner/out
+          SD_NEG: ${{ inputs.neg }}
         run: |
           mkdir -p /home/runner/out
-          ARGS=""
-          if [ -n "${{ inputs.neg }}" ]; then ARGS="$ARGS --neg $(printf '%q' '${{ inputs.neg }}')"; fi
-          python sdxl/gen_sdxl.py "${{ inputs.prompt }}" $ARGS \
+          python sdxl/gen_sdxl.py "${{ inputs.prompt }}" \
             --seed ${{ inputs.seed }} -s ${{ inputs.steps }} --cfg ${{ inputs.cfg }} \
             -W ${{ inputs.width }} -H ${{ inputs.height }} -n ${{ inputs.num }}
       - uses: actions/upload-artifact@v4
