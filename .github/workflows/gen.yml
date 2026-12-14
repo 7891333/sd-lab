@@ -1,0 +1,73 @@
+name: gen
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: prompt
+        required: true
+        default: "1girl, solo, loli, blue hair, white dress"
+      neg:
+        description: negative
+        required: false
+        default: ""
+      seed:
+        description: seed
+        required: false
+        default: "-1"
+      steps:
+        description: steps
+        required: false
+        default: "28"
+      cfg:
+        description: cfg
+        required: false
+        default: "5"
+      width:
+        description: width
+        required: false
+        default: "832"
+      height:
+        description: height
+        required: false
+        default: "1216"
+      num:
+        description: count
+        required: false
+        default: "1"
+
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: deps
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q -i https://pypi.tuna.tsinghua.edu.cn/simple diffusers transformers accelerate safetensors pillow
+      - name: model
+        run: |
+          mkdir -p /workspace/models
+          curl -L --retry 5 --retry-delay 3 -o /workspace/models/wai_v14.safetensors \
+            "https://hf-mirror.com/TheReprinter/WAI-NSFW-illustrious-SDXL/resolve/main/waiNSFWIllustrious_v14.safetensors"
+          ls -l /workspace/models
+      - name: gen
+        env:
+          HF_ENDPOINT: https://hf-mirror.com
+        run: |
+          mkdir -p /workspace/out
+          ARGS=""
+          if [ -n "${{ inputs.neg }}" ]; then ARGS="$ARGS --neg $(printf '%q' '${{ inputs.neg }}')"; fi
+          python sdxl/gen_sdxl.py "${{ inputs.prompt }}" $ARGS \
+            --seed ${{ inputs.seed }} -s ${{ inputs.steps }} --cfg ${{ inputs.cfg }} \
+            -W ${{ inputs.width }} -H ${{ inputs.height }} -n ${{ inputs.num }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: images
+          path: /workspace/out/
+          if-no-files-found: warn
