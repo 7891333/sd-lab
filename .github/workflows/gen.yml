@@ -51,15 +51,17 @@ jobs:
           pip install -q -i https://pypi.tuna.tsinghua.edu.cn/simple diffusers transformers accelerate safetensors pillow
       - name: model
         run: |
-          mkdir -p /workspace/models
-          curl -L --retry 5 --retry-delay 3 -o /workspace/models/wai_v14.safetensors \
+          mkdir -p "$HOME/models"
+          curl -L --retry 5 --retry-delay 3 -o "$HOME/models/wai_v14.safetensors" \
             "https://hf-mirror.com/TheReprinter/WAI-NSFW-illustrious-SDXL/resolve/main/waiNSFWIllustrious_v14.safetensors"
-          ls -l /workspace/models
+          ls -l "$HOME/models"
       - name: gen
         env:
           HF_ENDPOINT: https://hf-mirror.com
+          SD_MODEL: ${{ github.workspace }}/../models/wai_v14.safetensors
+          SD_OUT: ${{ github.workspace }}/../out
         run: |
-          mkdir -p /workspace/out
+          mkdir -p "$SD_OUT"
           ARGS=""
           if [ -n "${{ inputs.neg }}" ]; then ARGS="$ARGS --neg $(printf '%q' '${{ inputs.neg }}')"; fi
           python sdxl/gen_sdxl.py "${{ inputs.prompt }}" $ARGS \
@@ -69,5 +71,5 @@ jobs:
         if: always()
         with:
           name: images
-          path: /workspace/out/
+          path: ${{ github.workspace }}/../out/
           if-no-files-found: warn
