@@ -14,9 +14,9 @@ os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 import torch
 from PIL import Image
 
-MODEL_PATH = os.environ.get("SD_MODEL", "/workspace/models/wai_v14.safetensors")
-CONFIG_DIR = os.environ.get("SD_CONFIG", "/workspace/sdxl/configs/sdxl")
-OUT_DIR = os.environ.get("SD_OUT", "/workspace/out")
+MODEL_PATH = os.environ.get("SD_MODEL", os.path.expanduser("~/models/wai_v14.safetensors"))
+CONFIG_DIR = os.environ.get("SD_CONFIG", str(Path(__file__).resolve().parent / "configs" / "sdxl"))
+OUT_DIR = os.environ.get("SD_OUT", os.path.expanduser("~/out"))
 
 DEFAULT_NEG = (
     "(worst quality, low quality:1.4), (lowres:1.2), blurry, jpeg artifacts, "
