@@ -47,8 +47,12 @@ def build_pipe(dtype):
     pipe.to("cpu")
     pipe.set_progress_bar_config(disable=True)
     pipe.enable_attention_slicing("max")
-    pipe.enable_vae_slicing()
-    pipe.enable_vae_tiling()
+    if hasattr(pipe, "enable_vae_slicing"):
+        pipe.enable_vae_slicing()
+        pipe.enable_vae_tiling()
+    else:
+        pipe.vae.enable_slicing()
+        pipe.vae.enable_tiling()
     return pipe
 
 
