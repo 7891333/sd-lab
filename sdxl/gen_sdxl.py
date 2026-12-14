@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""WAI-NSFW-Illustrious (SDXL) 出图，CPU bf16"""
+import argparse
+import gc
+import json
+import os
+import random
+import sys
+import time
+from pathlib import Path
+
+os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+
+import torch
+from PIL import Image
+
+MODEL_PATH = os.environ.get("SD_MODEL", "/workspace/models/wai_v14.safetensors")
+CONFIG_DIR = os.environ.get("SD_CONFIG", "/workspace/sdxl/configs/sdxl")
+OUT_DIR = os.environ.get("SD_OUT", "/workspace/out")
+
+DEFAULT_NEG = (
+    "(worst quality, low quality:1.4), (lowres:1.2), blurry, jpeg artifacts, "
+    "watermark, signature, text, bad anatomy, bad hands, extra digits, "
+    "fused fingers, extra limbs, censored, mosaic censoring, bar censor, pubic hair"
+)
+
+
+def log(m):
+    print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)
+
+
+def build_pipe(dtype):
+    from diffusers import StableDiffusionXLPipeline, DPMSolverMultistepScheduler
+
+    if not Path(MODEL_PATH).is_file():
+        raise SystemExit(f"模型不存在: {MODEL_PATH}")
+    log(f"加载模型 {Path(MODEL_PATH).name} ({dtype})")
+    pipe = StableDiffusionXLPipeline.from_single_file(
+        MODEL_PATH,
+        config=CONFIG_DIR,
+        torch_dtype=dtype,
+        local_files_only=True,
+    )
+    pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+        pipe.scheduler.config, use_karras_sigmas=True, algorithm_type="dpmsolver++"
+    )
+    pipe.to("cpu")
+    pipe.set_progress_bar_config(disable=True)
+    pipe.enable_attention_slicing("max")
+    pipe.enable_vae_slicing()
+    pipe.enable_vae_tiling()
+    return pipe
+
+
+def save(img, seed, idx, meta):
+    os.makedirs(OUT_DIR, exist_ok=True)
+    p = os.path.join(OUT_DIR, f"{time.strftime('%Y%m%d-%H%M%S')}_{seed}_{idx}.png")
+    img.save(p)
+    with open(p + ".json", "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+    return p
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("prompt")
+    ap.add_argument("--neg", default=DEFAULT_NEG)
+    ap.add_argument("-W", "--width", type=int, default=832)
+    ap.add_argument("-H", "--height", type=int, default=1216)
+    ap.add_argument("-s", "--steps", type=int, default=28)
+    ap.add_argument("--cfg", type=float, default=5.0)
+    ap.add_argument("--seed", type=int, default=-1)
+    ap.add_argument("-n", "--num", type=int, default=1)
+    ap.add_argument("--dtype", default="bf16", choices=["fp32", "bf16"])
+    ap.add_argument("--threads", type=int, default=0)
+    args = ap.parse_args()
+
+    if args.width % 8 or args.height % 8:
+        raise SystemExit("宽高必须是 8 的倍数")
+
+    torch.set_num_threads(args.threads or max(1, os.cpu_count() or 1))
+    torch.set_grad_enabled(False)
+    dtype = torch.bfloat16 if args.dtype == "bf16" else torch.float32
+    log(f"尺寸 {args.width}x{args.height} 步数 {args.steps} CFG {args.cfg}")
+
+    pipe = build_pipe(dtype)
+    ok = []
+    for i in range(args.num):
+        seed = (args.seed + i) if args.seed >= 0 else random.randint(1, 2**31 - 1)
+        t0 = time.time()
+        try:
+            log(f"[{i+1}/{args.num}] seed={seed}")
+            with torch.inference_mode():
+                res = pipe(
+                    prompt=args.prompt,
+                    negative_prompt=args.neg,
+                    width=args.width,
+                    height=args.height,
+                    num_inference_steps=args.steps,
+                    guidance_scale=args.cfg,
+                    generator=torch.Generator("cpu").manual_seed(seed),
+                )
+            img = res.images[0]
+            del res
+            gc.collect()
+            meta = {
+                "prompt": args.prompt, "negative": args.neg, "seed": seed,
+                "steps": args.steps, "cfg": args.cfg,
+                "size": [args.width, args.height], "model": MODEL_PATH,
+                "cost_sec": round(time.time() - t0, 1),
+            }
+            p = save(img, seed, i + 1, meta)
+            ok.append(p)
+            log(f"完成 {time.time() - t0:.0f}s -> {p}")
+        except Exception as e:
+            log(f"失败: {e}")
+            gc.collect()
+    for p in ok:
+        print("FILE " + p)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
