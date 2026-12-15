@@ -65,6 +65,28 @@ def load_ref(ref: str) -> Image.Image:
     return Image.open(ref).convert("RGB")
 
 
+def encode_long(pipe, text, chunk=75):
+    """SDXL 双编码器长提示词：按 77 token 分块编码后拼接。"""
+    all_embs = []
+    pooled = None
+    for tok, enc, is_2 in (
+        (pipe.tokenizer, pipe.text_encoder, False),
+        (pipe.tokenizer_2, pipe.text_encoder_2, True),
+    ):
+        ids = tok(text, truncation=False, add_special_tokens=False).input_ids
+        pieces = [ids[i:i + chunk] for i in range(0, len(ids), chunk)] or [[]]
+        outs = []
+        for c in pieces:
+            inp = torch.tensor([[tok.bos_token_id] + c + [tok.eos_token_id]])
+            with torch.inference_mode():
+                o = enc(inp, output_hidden_states=True)
+            outs.append(o.hidden_states[-2])
+            if is_2:
+                pooled = o.text_embeds
+        all_embs.append(torch.cat(outs, dim=1))
+    return torch.cat(all_embs, dim=-1), pooled
+
+
 def compute_ip_embeds(pipe, ref_img):
     from transformers import CLIPImageProcessor
 
@@ -138,29 +160,25 @@ def main():
 
     cond = {"prompt": args.prompt, "negative_prompt": args.neg}
     try:
-        from compel import Compel, ReturnedEmbeddingsType
-
-        compel_proc = Compel(
-            tokenizer=[pipe.tokenizer, pipe.tokenizer_2],
-            text_encoder=[pipe.text_encoder, pipe.text_encoder_2],
-            returned_embeddings_type=ReturnedEmbeddingsType.PENULTIMATE_HIDDEN_STATES_NON_NORMALIZED,
-            requires_pooled=[False, True],
-            truncate_long_prompts=False,
-        )
-        prompt_embeds, pooled = compel_proc(args.prompt)
-        neg_embeds, neg_pooled = compel_proc(args.neg)
-        prompt_embeds, neg_embeds = compel_proc.pad_conditioning_tensors_to_same_length(
-            [prompt_embeds, neg_embeds]
-        )
+        pe, pp = encode_long(pipe, args.prompt)
+        ne, npool = encode_long(pipe, args.neg)
+        if pe.shape[1] != ne.shape[1]:
+            L = max(pe.shape[1], ne.shape[1])
+            if pe.shape[1] < L:
+                pe = torch.nn.functional.pad(pe, (0, 0, 0, L - pe.shape[1]))
+            if ne.shape[1] < L:
+                ne = torch.nn.functional.pad(ne, (0, 0, 0, L - ne.shape[1]))
         cond = {
-            "prompt_embeds": prompt_embeds,
-            "pooled_prompt_embeds": pooled,
-            "negative_prompt_embeds": neg_embeds,
-            "negative_pooled_prompt_embeds": neg_pooled,
+            "prompt_embeds": pe.to(dtype),
+            "pooled_prompt_embeds": pp.to(dtype),
+            "negative_prompt_embeds": ne.to(dtype),
+            "negative_pooled_prompt_embeds": npool.to(dtype),
         }
-        log(f"compel 长提示词模式 seq={tuple(prompt_embeds.shape)}")
+        log(f"长提示词分块编码 seq={tuple(pe.shape)}")
     except Exception as e:
-        log(f"compel 不可用，用默认 77 token 截断: {e}")
+        import traceback
+        traceback.print_exc()
+        log(f"长提示词编码失败，回退默认: {e}")
 
     ok = []
     for i in range(args.num):
@@ -192,6 +210,8 @@ def main():
             ok.append(p)
             log(f"完成 {time.time() - t0:.0f}s -> {p}")
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             log(f"失败: {e}")
             gc.collect()
     for p in ok:
