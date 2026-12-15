@@ -65,6 +65,21 @@ def load_ref(ref: str) -> Image.Image:
     return Image.open(ref).convert("RGB")
 
 
+def compute_ip_embeds(pipe, ref_img):
+    from transformers import CLIPImageProcessor
+
+    enc_dir = os.path.join(os.environ.get("SD_IPADAPTER", "/home/runner/ipadapter"), "models/image_encoder")
+    proc = CLIPImageProcessor.from_pretrained(enc_dir)
+    px = proc(images=ref_img, return_tensors="pt").pixel_values
+    dtype = next(pipe.image_encoder.parameters()).dtype
+    px = px.to(dtype)
+    with torch.inference_mode():
+        emb = pipe.image_encoder(px, output_hidden_states=True).hidden_states[-2]
+        neg = pipe.image_encoder(torch.zeros_like(px), output_hidden_states=True).hidden_states[-2]
+    log(f"ip embeds {tuple(emb.shape)}")
+    return [torch.cat([neg, emb], dim=0)]
+
+
 def save(img, seed, idx, meta):
     os.makedirs(OUT_DIR, exist_ok=True)
     p = os.path.join(OUT_DIR, f"{time.strftime('%Y%m%d-%H%M%S')}_{seed}_{idx}.png")
@@ -101,6 +116,7 @@ def main():
     pipe = build_pipe(dtype)
 
     ref_img = None
+    ip_embeds = None
     if args.ref:
         ip_dir = os.environ.get("SD_IPADAPTER", "/home/runner/ipadapter")
         log(f"加载 IP-Adapter（强度 {args.ref_scale}）")
@@ -113,6 +129,7 @@ def main():
         pipe.set_ip_adapter_scale(args.ref_scale)
         ref_img = load_ref(args.ref)
         log(f"参考图 {ref_img.size}")
+        ip_embeds = compute_ip_embeds(pipe, ref_img)
 
     pipe.enable_attention_slicing("max")
 
@@ -123,7 +140,7 @@ def main():
         try:
             log(f"[{i+1}/{args.num}] seed={seed}")
             with torch.inference_mode():
-                kw = {"ip_adapter_image": ref_img} if ref_img is not None else {}
+                kw = {"ip_adapter_image_embeds": ip_embeds} if ip_embeds is not None else {}
                 res = pipe(
                     prompt=args.prompt,
                     negative_prompt=args.neg,
