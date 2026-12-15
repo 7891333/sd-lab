@@ -229,6 +229,7 @@ def main():
     ap.add_argument("--dtype", default="bf16", choices=["fp32", "bf16"])
     ap.add_argument("--ref", default="", help="参考图 URL 或本地路径，启用 IP-Adapter")
     ap.add_argument("--ref-scale", type=float, default=0.6, help="参考图影响强度 0-1")
+    ap.add_argument("--plain", action="store_true", help="不走 encode_long，用 pipeline 默认 77 token 编码")
     ap.add_argument("--threads", type=int, default=0)
     args = ap.parse_args()
 
@@ -269,32 +270,35 @@ def main():
         pipe.enable_attention_slicing("max")
 
     cond = {"prompt": args.prompt, "negative_prompt": args.neg}
-    try:
-        pe, pp = encode_long(pipe, args.prompt)
-        ne, npool = encode_long(pipe, args.neg)
-        if pe.shape[1] != ne.shape[1]:
-            L = max(pe.shape[1], ne.shape[1])
-            if pe.shape[1] < L:
-                pe = torch.nn.functional.pad(pe, (0, 0, 0, L - pe.shape[1]))
-            if ne.shape[1] < L:
-                ne = torch.nn.functional.pad(ne, (0, 0, 0, L - ne.shape[1]))
-        cond = {
-            "prompt_embeds": pe.to(dtype),
-            "pooled_prompt_embeds": pp.to(dtype),
-            "negative_prompt_embeds": ne.to(dtype),
-            "negative_pooled_prompt_embeds": npool.to(dtype),
-        }
-        log(f"长提示词分块编码 seq={tuple(pe.shape)}")
+    if args.plain:
+        log("plain 模式：pipeline 默认 77 token 编码")
+    else:
         try:
-            segs = parse_prompt_attention(args.prompt)
-            nw = sum(1 for _, w in segs if abs(w - 1.0) > 1e-6)
-            log(f"权重解析: {len(segs)} 段, {nw} 段带权重, max_w={max((w for _, w in segs), default=1.0):.2f}")
+            pe, pp = encode_long(pipe, args.prompt)
+            ne, npool = encode_long(pipe, args.neg)
+            if pe.shape[1] != ne.shape[1]:
+                L = max(pe.shape[1], ne.shape[1])
+                if pe.shape[1] < L:
+                    pe = torch.nn.functional.pad(pe, (0, 0, 0, L - pe.shape[1]))
+                if ne.shape[1] < L:
+                    ne = torch.nn.functional.pad(ne, (0, 0, 0, L - ne.shape[1]))
+            cond = {
+                "prompt_embeds": pe.to(dtype),
+                "pooled_prompt_embeds": pp.to(dtype),
+                "negative_prompt_embeds": ne.to(dtype),
+                "negative_pooled_prompt_embeds": npool.to(dtype),
+            }
+            log(f"长提示词分块编码 seq={tuple(pe.shape)}")
+            try:
+                segs = parse_prompt_attention(args.prompt)
+                nw = sum(1 for _, w in segs if abs(w - 1.0) > 1e-6)
+                log(f"权重解析: {len(segs)} 段, {nw} 段带权重, max_w={max((w for _, w in segs), default=1.0):.2f}")
+            except Exception as e:
+                log(f"权重解析日志失败: {e}")
         except Exception as e:
-            log(f"权重解析日志失败: {e}")
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        log(f"长提示词编码失败，回退默认: {e}")
+            import traceback
+            traceback.print_exc()
+            log(f"长提示词编码失败，回退默认: {e}")
 
     ok = []
     for i in range(args.num):
