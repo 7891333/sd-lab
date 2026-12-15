@@ -230,6 +230,7 @@ def main():
     ap.add_argument("--ref", default="", help="参考图 URL 或本地路径，启用 IP-Adapter")
     ap.add_argument("--ref-scale", type=float, default=0.6, help="参考图影响强度 0-1")
     ap.add_argument("--plain", action="store_true", help="不走 encode_long，用 pipeline 默认 77 token 编码")
+    ap.add_argument("--sampler", default="dpmpp", choices=["dpmpp", "euler_a"], help="采样器 dpmpp=DPM++2M Karras / euler_a=Euler a")
     ap.add_argument("--threads", type=int, default=0)
     args = ap.parse_args()
 
@@ -242,6 +243,10 @@ def main():
     log(f"尺寸 {args.width}x{args.height} 步数 {args.steps} CFG {args.cfg}")
 
     pipe = build_pipe(dtype)
+    if args.sampler == "euler_a":
+        from diffusers import EulerAncestralDiscreteScheduler
+        pipe.scheduler = EulerAncestralDiscreteScheduler.from_config(pipe.scheduler.config)
+        log("sampler: Euler a (EulerAncestralDiscrete)")
 
     ref_img = None
     ip_embeds = None
