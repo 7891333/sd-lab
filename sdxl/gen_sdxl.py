@@ -156,7 +156,8 @@ def main():
         log(f"参考图 {ref_img.size}")
         ip_embeds = compute_ip_embeds(pipe, ref_img)
 
-    pipe.enable_attention_slicing("max")
+    if ip_embeds is None:
+        pipe.enable_attention_slicing("max")
 
     cond = {"prompt": args.prompt, "negative_prompt": args.neg}
     try:
