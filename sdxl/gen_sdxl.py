@@ -272,6 +272,13 @@ def main():
     cond = {"prompt": args.prompt, "negative_prompt": args.neg}
     if args.plain:
         log("plain 模式：pipeline 默认 77 token 编码")
+        try:
+            for nm, tk in (("tok1", pipe.tokenizer), ("tok2", pipe.tokenizer_2)):
+                npos = len(tk(args.prompt, truncation=False, add_special_tokens=False).input_ids)
+                nneg = len(tk(args.neg, truncation=False, add_special_tokens=False).input_ids)
+                log(f"plain {nm}: prompt={npos} neg={nneg} tokens (max 75)")
+        except Exception as e:
+            log(f"token 计数失败: {e}")
     else:
         try:
             pe, pp = encode_long(pipe, args.prompt)
