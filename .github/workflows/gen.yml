@@ -34,6 +34,14 @@ on:
         description: count
         required: false
         default: "1"
+      ref:
+        description: ref image url (optional)
+        required: false
+        default: ""
+      ref_scale:
+        description: ref strength
+        required: false
+        default: "0.6"
 
 jobs:
   gen:
@@ -62,15 +70,34 @@ jobs:
           curl -L --retry 5 --retry-delay 3 -o /home/runner/models/wai_v14.safetensors \
             "https://hf-mirror.com/TheReprinter/WAI-NSFW-illustrious-SDXL/resolve/main/waiNSFWIllustrious_v14.safetensors"
           ls -l /home/runner/models
+      - name: cache ipadapter
+        id: cache-ip
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/ipadapter
+          key: ipadapter-sdxl-702585376
+      - name: ipadapter
+        if: steps.cache-ip.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /home/runner/ipadapter/sdxl_models /home/runner/ipadapter/models/image_encoder
+          curl -L --retry 5 -o /home/runner/ipadapter/sdxl_models/ip-adapter_sdxl.safetensors \
+            "https://hf-mirror.com/h94/IP-Adapter/resolve/main/sdxl_models/ip-adapter_sdxl.safetensors"
+          curl -L --retry 5 -o /home/runner/ipadapter/models/image_encoder/model.safetensors \
+            "https://hf-mirror.com/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors"
+          curl -L --retry 5 -o /home/runner/ipadapter/models/image_encoder/config.json \
+            "https://hf-mirror.com/h94/IP-Adapter/resolve/main/models/image_encoder/config.json"
       - name: gen
         env:
           HF_ENDPOINT: https://hf-mirror.com
           SD_MODEL: /home/runner/models/wai_v14.safetensors
           SD_OUT: /home/runner/out
           SD_NEG: ${{ inputs.neg }}
+          SD_IPADAPTER: /home/runner/ipadapter
         run: |
           mkdir -p /home/runner/out
-          python sdxl/gen_sdxl.py "${{ inputs.prompt }}" \
+          REF=""
+          if [ -n "${{ inputs.ref }}" ]; then REF="--ref ${{ inputs.ref }} --ref-scale ${{ inputs.ref_scale }}"; fi
+          python sdxl/gen_sdxl.py "${{ inputs.prompt }}" $REF \
             --seed ${{ inputs.seed }} -s ${{ inputs.steps }} --cfg ${{ inputs.cfg }} \
             -W ${{ inputs.width }} -H ${{ inputs.height }} -n ${{ inputs.num }}
       - uses: actions/upload-artifact@v4
