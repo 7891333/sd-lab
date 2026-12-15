@@ -1,0 +1,36 @@
+name: tagger
+on:
+  workflow_dispatch:
+    inputs:
+      image_url:
+        description: image url
+        required: true
+      model:
+        description: tagger model repo
+        required: false
+        default: "SmilingWolf/wd-eva02-large-tagger-v3"
+      thresh:
+        description: general threshold
+        required: false
+        default: "0.35"
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: deps
+        run: |
+          pip install -q onnxruntime pillow numpy pandas huggingface_hub
+      - name: cache model
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/huggingface
+          key: tagger-${{ inputs.model }}
+      - name: tag
+        run: |
+          python tagger/run_tagger.py --image "${{ inputs.image_url }}" --model "${{ inputs.model }}" --thresh ${{ inputs.thresh }}
