@@ -69,7 +69,7 @@ jobs:
         run: |
           mkdir -p /home/runner/models
           curl -L --retry 5 --retry-delay 3 -o /home/runner/models/wai_v14.safetensors \
-            "https://hf-mirror.com/TheReprinter/WAI-NSFW-illustrious-SDXL/resolve/main/waiNSFWIllustrious_v14.safetensors"
+            "https://huggingface.co/TheReprinter/WAI-NSFW-illustrious-SDXL/resolve/main/waiNSFWIllustrious_v14.safetensors"
           ls -l /home/runner/models
       - name: cache ipadapter
         id: cache-ip
@@ -82,14 +82,14 @@ jobs:
         run: |
           mkdir -p /home/runner/ipadapter/sdxl_models /home/runner/ipadapter/models/image_encoder
           curl -L --retry 5 -o /home/runner/ipadapter/sdxl_models/ip-adapter_sdxl.safetensors \
-            "https://hf-mirror.com/h94/IP-Adapter/resolve/main/sdxl_models/ip-adapter_sdxl.safetensors"
+            "https://huggingface.co/h94/IP-Adapter/resolve/main/sdxl_models/ip-adapter_sdxl.safetensors"
           curl -L --retry 5 -o /home/runner/ipadapter/models/image_encoder/model.safetensors \
-            "https://hf-mirror.com/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors"
+            "https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/model.safetensors"
           curl -L --retry 5 -o /home/runner/ipadapter/models/image_encoder/config.json \
-            "https://hf-mirror.com/h94/IP-Adapter/resolve/main/models/image_encoder/config.json"
+            "https://huggingface.co/h94/IP-Adapter/resolve/main/models/image_encoder/config.json"
       - name: gen
         env:
-          HF_ENDPOINT: https://hf-mirror.com
+          HF_ENDPOINT: https://huggingface.co
           SD_MODEL: /home/runner/models/wai_v14.safetensors
           SD_OUT: /home/runner/out
           SD_NEG: ${{ inputs.neg }}
