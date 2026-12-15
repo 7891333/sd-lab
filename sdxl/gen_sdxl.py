@@ -56,6 +56,16 @@ def build_pipe(dtype):
     return pipe
 
 
+def load_ref(ref: str) -> Image.Image:
+    if ref.startswith("http"):
+        import io
+        import urllib.request
+
+        with urllib.request.urlopen(ref, timeout=90) as r:
+            return Image.open(io.BytesIO(r.read())).convert("RGB")
+    return Image.open(ref).convert("RGB")
+
+
 def save(img, seed, idx, meta):
     os.makedirs(OUT_DIR, exist_ok=True)
     p = os.path.join(OUT_DIR, f"{time.strftime('%Y%m%d-%H%M%S')}_{seed}_{idx}.png")
@@ -76,6 +86,8 @@ def main():
     ap.add_argument("--seed", type=int, default=-1)
     ap.add_argument("-n", "--num", type=int, default=1)
     ap.add_argument("--dtype", default="bf16", choices=["fp32", "bf16"])
+    ap.add_argument("--ref", default="", help="参考图 URL 或本地路径，启用 IP-Adapter")
+    ap.add_argument("--ref-scale", type=float, default=0.6, help="参考图影响强度 0-1")
     ap.add_argument("--threads", type=int, default=0)
     args = ap.parse_args()
 
@@ -88,6 +100,21 @@ def main():
     log(f"尺寸 {args.width}x{args.height} 步数 {args.steps} CFG {args.cfg}")
 
     pipe = build_pipe(dtype)
+
+    ref_img = None
+    if args.ref:
+        ip_dir = os.environ.get("SD_IPADAPTER", "/home/runner/ipadapter")
+        log(f"加载 IP-Adapter（强度 {args.ref_scale}）")
+        pipe.load_ip_adapter(
+            ip_dir,
+            subfolder="sdxl_models",
+            weight_name="ip-adapter_sdxl.safetensors",
+            image_encoder_folder="models/image_encoder",
+        )
+        pipe.set_ip_adapter_scale(args.ref_scale)
+        ref_img = load_ref(args.ref)
+        log(f"参考图 {ref_img.size}")
+
     ok = []
     for i in range(args.num):
         seed = (args.seed + i) if args.seed >= 0 else random.randint(1, 2**31 - 1)
@@ -95,6 +122,7 @@ def main():
         try:
             log(f"[{i+1}/{args.num}] seed={seed}")
             with torch.inference_mode():
+                kw = {"ip_adapter_image": ref_img} if ref_img is not None else {}
                 res = pipe(
                     prompt=args.prompt,
                     negative_prompt=args.neg,
@@ -103,6 +131,7 @@ def main():
                     num_inference_steps=args.steps,
                     guidance_scale=args.cfg,
                     generator=torch.Generator("cpu").manual_seed(seed),
+                    **kw,
                 )
             img = res.images[0]
             del res
