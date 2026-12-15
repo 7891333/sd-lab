@@ -71,7 +71,7 @@ def main():
     ap.add_argument("--neg", default=DEFAULT_NEG)
     ap.add_argument("-W", "--width", type=int, default=832)
     ap.add_argument("-H", "--height", type=int, default=1216)
-    ap.add_argument("-s", "--steps", type=int, default=28)
+    ap.add_argument("-s", "--steps", type=int, default=24)
     ap.add_argument("--cfg", type=float, default=5.0)
     ap.add_argument("--seed", type=int, default=-1)
     ap.add_argument("-n", "--num", type=int, default=1)
