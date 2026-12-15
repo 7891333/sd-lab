@@ -42,6 +42,10 @@ on:
         description: ref strength
         required: false
         default: "0.6"
+      plain:
+        description: plain mode (pipeline default 77-token encode)
+        required: false
+        default: ""
 
 jobs:
   gen:
@@ -98,7 +102,9 @@ jobs:
           mkdir -p /home/runner/out
           REF=""
           if [ -n "${{ inputs.ref }}" ]; then REF="--ref ${{ inputs.ref }} --ref-scale ${{ inputs.ref_scale }}"; fi
-          python sdxl/gen_sdxl.py "${{ inputs.prompt }}" $REF \
+          PLAIN=""
+          if [ -n "${{ inputs.plain }}" ]; then PLAIN="--plain"; fi
+          python sdxl/gen_sdxl.py "${{ inputs.prompt }}" $REF $PLAIN \
             --seed ${{ inputs.seed }} -s ${{ inputs.steps }} --cfg ${{ inputs.cfg }} \
             -W ${{ inputs.width }} -H ${{ inputs.height }} -n ${{ inputs.num }}
       - uses: actions/upload-artifact@v4
