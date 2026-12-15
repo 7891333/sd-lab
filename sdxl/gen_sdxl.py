@@ -133,6 +133,32 @@ def main():
 
     pipe.enable_attention_slicing("max")
 
+    cond = {"prompt": args.prompt, "negative_prompt": args.neg}
+    try:
+        from compel import Compel, ReturnedEmbeddingsType
+
+        compel_proc = Compel(
+            tokenizer=[pipe.tokenizer, pipe.tokenizer_2],
+            text_encoder=[pipe.text_encoder, pipe.text_encoder_2],
+            returned_embeddings_type=ReturnedEmbeddingsType.PENULTIMATE_HIDDEN_STATES_NON_NORMALIZED,
+            requires_pooled=[False, True],
+            truncate_long_prompts=False,
+        )
+        prompt_embeds, pooled = compel_proc(args.prompt)
+        neg_embeds, neg_pooled = compel_proc(args.neg)
+        prompt_embeds, neg_embeds = compel_proc.pad_conditioning_tensors_to_same_length(
+            [prompt_embeds, neg_embeds]
+        )
+        cond = {
+            "prompt_embeds": prompt_embeds,
+            "pooled_prompt_embeds": pooled,
+            "negative_prompt_embeds": neg_embeds,
+            "negative_pooled_prompt_embeds": neg_pooled,
+        }
+        log(f"compel 长提示词模式 seq={tuple(prompt_embeds.shape)}")
+    except Exception as e:
+        log(f"compel 不可用，用默认 77 token 截断: {e}")
+
     ok = []
     for i in range(args.num):
         seed = (args.seed + i) if args.seed >= 0 else random.randint(1, 2**31 - 1)
@@ -142,8 +168,7 @@ def main():
             with torch.inference_mode():
                 kw = {"ip_adapter_image_embeds": ip_embeds} if ip_embeds is not None else {}
                 res = pipe(
-                    prompt=args.prompt,
-                    negative_prompt=args.neg,
+                    **cond,
                     width=args.width,
                     height=args.height,
                     num_inference_steps=args.steps,
