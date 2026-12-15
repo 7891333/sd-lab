@@ -5,6 +5,7 @@ import gc
 import json
 import os
 import random
+import re
 import sys
 import time
 from pathlib import Path
@@ -65,26 +66,121 @@ def load_ref(ref: str) -> Image.Image:
     return Image.open(ref).convert("RGB")
 
 
+RE_ATTENTION = re.compile(r"""
+\\\(|
+\\\)|
+\\\[|
+\\]|
+\\\\|
+\\|
+\(|
+\[|
+:\s*([+-]?[.\d]+)\s*\)|
+\)|
+]|
+[^\\()\[\]:]+|
+:
+""", re.X)
+
+
+def parse_prompt_attention(text):
+    """解析 (word:1.25) / (word) / [word] 权重语法，返回 [(text, weight), ...]。"""
+    res = []
+    round_brackets = []
+    square_brackets = []
+    round_mult = 1.1
+    square_mult = 1 / 1.1
+
+    def multiply_range(start, mult):
+        for p in range(start, len(res)):
+            res[p][1] *= mult
+
+    for m in RE_ATTENTION.finditer(text):
+        t = m.group(0)
+        weight = m.group(1)
+
+        if t.startswith("\\"):
+            res.append([t[1:], 1.0])
+        elif t == "(":
+            round_brackets.append(len(res))
+        elif t == "[":
+            square_brackets.append(len(res))
+        elif weight is not None and round_brackets:
+            multiply_range(round_brackets.pop(), float(weight))
+        elif t == ")" and round_brackets:
+            multiply_range(round_brackets.pop(), round_mult)
+        elif t == "]" and square_brackets:
+            multiply_range(square_brackets.pop(), square_mult)
+        else:
+            res.append([t, 1.0])
+
+    for pos in round_brackets:
+        multiply_range(pos, round_mult)
+    for pos in square_brackets:
+        multiply_range(pos, square_mult)
+
+    if not res:
+        res = [["", 1.0]]
+
+    i = 0
+    while i + 1 < len(res):
+        if res[i][1] == res[i + 1][1]:
+            res[i][0] += res[i + 1][0]
+            res.pop(i + 1)
+        else:
+            i += 1
+    return res
+
+
 def encode_long(pipe, text, chunk=75):
-    """SDXL 双编码器长提示词：按 77 token 分块编码后拼接。"""
+    """SDXL 双编码器长提示词：解析权重 + 分块编码 + token 级加权。"""
+    segs = parse_prompt_attention(text)
     all_embs = []
     pooled = None
+
     for tok, enc, is_2 in (
         (pipe.tokenizer, pipe.text_encoder, False),
         (pipe.tokenizer_2, pipe.text_encoder_2, True),
     ):
-        ids = tok(text, truncation=False, add_special_tokens=False).input_ids
-        pieces = [ids[i:i + chunk] for i in range(0, len(ids), chunk)] or [[]]
+        ids, wts = [], []
+        for seg_text, w in segs:
+            if not seg_text:
+                continue
+            t = tok(seg_text, truncation=False, add_special_tokens=False).input_ids
+            if not t:
+                continue
+            ids.extend(t)
+            wts.extend([w] * len(t))
+        if not ids:
+            ids, wts = [tok.eos_token_id], [1.0]
+
         outs = []
-        for c in pieces:
-            inp = torch.tensor([[tok.bos_token_id] + c + [tok.eos_token_id]])
-            with torch.inference_mode():
-                o = enc(inp, output_hidden_states=True)
+        for i in range(0, len(ids), chunk):
+            c = ids[i:i + chunk]
+            w = wts[i:i + chunk]
+            inp_ids = [tok.bos_token_id] + c + [tok.eos_token_id]
+            inp_w = [1.0] + w + [1.0]
+
+            wt = torch.tensor(inp_w, dtype=torch.float32).view(1, -1, 1)
+            t_ids = torch.tensor([inp_ids])
+
+            handle = enc.text_model.embeddings.token_embedding.register_forward_hook(
+                lambda module, inputs, output, wt=wt: output * wt.to(output.dtype)
+            )
+            try:
+                with torch.inference_mode():
+                    o = enc(t_ids, output_hidden_states=True)
+            finally:
+                handle.remove()
+
             outs.append(o.hidden_states[-2])
             if is_2:
                 pooled = o.text_embeds
         all_embs.append(torch.cat(outs, dim=1))
-    return torch.cat(all_embs, dim=-1), pooled
+
+    L = max(e.shape[1] for e in all_embs)
+    padded = [torch.nn.functional.pad(e, (0, 0, 0, L - e.shape[1])) if e.shape[1] < L else e for e in all_embs]
+    return torch.cat(padded, dim=-1), pooled
 
 
 def compute_ip_embeds(pipe, ref_img):
@@ -155,6 +251,11 @@ def main():
         ref_img = load_ref(args.ref)
         log(f"参考图 {ref_img.size}")
         ip_embeds = compute_ip_embeds(pipe, ref_img)
+        try:
+            procs = sorted({type(v).__name__ for v in pipe.unet.attn_processors.values()})
+            log("attn processors: " + ",".join(procs))
+        except Exception as e:
+            log(f"attn proc log fail: {e}")
 
     if ip_embeds is None:
         pipe.enable_attention_slicing("max")
@@ -176,6 +277,12 @@ def main():
             "negative_pooled_prompt_embeds": npool.to(dtype),
         }
         log(f"长提示词分块编码 seq={tuple(pe.shape)}")
+        try:
+            segs = parse_prompt_attention(args.prompt)
+            nw = sum(1 for _, w in segs if abs(w - 1.0) > 1e-6)
+            log(f"权重解析: {len(segs)} 段, {nw} 段带权重, max_w={max((w for _, w in segs), default=1.0):.2f}")
+        except Exception as e:
+            log(f"权重解析日志失败: {e}")
     except Exception as e:
         import traceback
         traceback.print_exc()
