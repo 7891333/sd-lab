@@ -69,7 +69,10 @@ def compute_ip_embeds(pipe, ref_img):
     from transformers import CLIPImageProcessor
 
     enc_dir = os.path.join(os.environ.get("SD_IPADAPTER", "/home/runner/ipadapter"), "models/image_encoder")
-    proc = CLIPImageProcessor.from_pretrained(enc_dir)
+    try:
+        proc = CLIPImageProcessor.from_pretrained(enc_dir)
+    except Exception:
+        proc = CLIPImageProcessor()
     px = proc(images=ref_img, return_tensors="pt").pixel_values
     dtype = next(pipe.image_encoder.parameters()).dtype
     px = px.to(dtype)
