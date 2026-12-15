@@ -57,6 +57,7 @@ jobs:
           python -m pip install -q --upgrade pip
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q -i https://pypi.tuna.tsinghua.edu.cn/simple diffusers transformers accelerate safetensors pillow
+          pip install -q compel
       - name: cache model
         id: cache-model
         uses: actions/cache@v4
