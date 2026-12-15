@@ -46,7 +46,6 @@ def build_pipe(dtype):
     )
     pipe.to("cpu")
     pipe.set_progress_bar_config(disable=True)
-    pipe.enable_attention_slicing("max")
     if hasattr(pipe, "enable_vae_slicing"):
         pipe.enable_vae_slicing()
         pipe.enable_vae_tiling()
@@ -114,6 +113,8 @@ def main():
         pipe.set_ip_adapter_scale(args.ref_scale)
         ref_img = load_ref(args.ref)
         log(f"参考图 {ref_img.size}")
+
+    pipe.enable_attention_slicing("max")
 
     ok = []
     for i in range(args.num):
