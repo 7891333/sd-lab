@@ -164,7 +164,13 @@ def encode_long(pipe, text, chunk=75):
             wt = torch.tensor(inp_w, dtype=torch.float32).view(1, -1, 1)
             t_ids = torch.tensor([inp_ids])
 
-            handle = enc.text_model.embeddings.token_embedding.register_forward_hook(
+            if hasattr(enc, "embeddings") and hasattr(enc.embeddings, "token_embedding"):
+                emb_layer = enc.embeddings.token_embedding
+            elif hasattr(enc, "text_model"):
+                emb_layer = enc.text_model.embeddings.token_embedding
+            else:
+                emb_layer = enc.get_input_embeddings()
+            handle = emb_layer.register_forward_hook(
                 lambda module, inputs, output, wt=wt: output * wt.to(output.dtype)
             )
             try:
@@ -254,6 +260,8 @@ def main():
         try:
             procs = sorted({type(v).__name__ for v in pipe.unet.attn_processors.values()})
             log("attn processors: " + ",".join(procs))
+            scales = sorted({round(float(getattr(v, "scale", -1)), 3) for v in pipe.unet.attn_processors.values() if hasattr(v, "scale")})
+            log(f"attn scales: {scales}")
         except Exception as e:
             log(f"attn proc log fail: {e}")
 
