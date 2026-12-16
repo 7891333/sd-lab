@@ -19,11 +19,13 @@ MODEL_PATH = os.environ.get("SD_MODEL", os.path.expanduser("~/models/wai_v14.saf
 CONFIG_DIR = os.environ.get("SD_CONFIG", str(Path(__file__).resolve().parent / "configs" / "sdxl"))
 OUT_DIR = os.environ.get("SD_OUT", os.path.expanduser("~/out"))
 
-DEFAULT_NEG = os.environ.get("SD_NEG") or (
-    "(worst quality, low quality:1.4), (lowres:1.2), blurry, jpeg artifacts, "
-    "watermark, signature, text, bad anatomy, bad hands, extra digits, "
-    "fused fingers, extra limbs, censored, mosaic censoring, bar censor, pubic hair"
-)
+DEFAULT_NEG = os.environ.get("SD_NEG")
+if DEFAULT_NEG is None:
+    DEFAULT_NEG = (
+        "(worst quality, low quality:1.4), (lowres:1.2), blurry, jpeg artifacts, "
+        "watermark, signature, text, bad anatomy, bad hands, extra digits, "
+        "fused fingers, extra limbs, censored, mosaic censoring, bar censor, pubic hair"
+    )
 
 
 def log(m):
